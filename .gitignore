@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+
+# Experiment outputs
+results/raw/
+results/tmp/
+outputs/
+checkpoints/
+
+# Data and model artifacts
+data/raw/
+models/
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.onnx
+
+# OS
+.DS_Store
+Thumbs.db
