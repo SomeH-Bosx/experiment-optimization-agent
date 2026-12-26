@@ -1,35 +1,49 @@
+
 schema_version: "1.0"
 
-experiment_id: svm_optimization
+experiment_id: svm_breast_cancer
 name: SVM Hyperparameter Optimization
-description: Optimize SVM classification performance on the Wisconsin Breast Cancer Dataset.
+
+description: >
+  使用 Wisconsin Breast Cancer Diagnostic Dataset，
+  对 SVM 分类器的 C、gamma 和 kernel 参数进行优化。
+  本配置用于系统开发验证，不代表论文正式实验协议。
+
+metadata:
+  tags:
+    - classification
+    - svm
+    - development
 
 objective:
   metric: accuracy
   direction: maximize
-  description: Maximize cross-validation accuracy.
+  description: 最大化交叉验证准确率
 
 parameters:
   - name: C
     type: float
-    description: Regularization parameter.
+    description: SVM 正则化参数
     min: 0.01
-    max: 100
+    max: 1000
     scale: log
 
   - name: gamma
     type: float
-    description: Kernel coefficient.
+    description: RBF 和 Polynomial 核函数的系数参数
     min: 0.0001
     max: 10
     scale: log
     active_if:
-      kernel:
-        in: [rbf, poly]
+      parameter: kernel
+      operator: in
+      value:
+        - rbf
+        - poly
 
   - name: kernel
     type: categorical
-    description: Kernel type.
+    description: SVM 核函数类型
     choices:
       - linear
       - rbf
@@ -38,26 +52,43 @@ parameters:
 constraints: []
 
 dataset:
-  name: Wisconsin Breast Cancer Dataset
-  source: scikit-learn
-  description: Breast cancer classification dataset.
+  name: wisconsin_breast_cancer
+  source: sklearn
+  version: null
+  description: Wisconsin Breast Cancer Diagnostic Dataset
 
 evaluation:
-  primary_metric: accuracy
+  primary_metric:
+    name: accuracy
+
   secondary_metrics:
-    - f1
-    - precision
-    - recall
+    - name: f1
+      average: binary
+      pos_label: 1
+
+    - name: precision
+      average: binary
+      pos_label: 1
+
+    - name: recall
+      average: binary
+      pos_label: 1
+
   protocol:
     type: cross_validation
+    folds: 5
+    scoring: accuracy
 
 execution:
-  adapter: sklearn
-  config: {}
+  adapter: sklearn_svm
   timeout_seconds: 300
+  config: {}
 
 budget:
   max_trials: 30
+  max_duration_seconds: 3600
+  max_llm_calls: 50
 
 reproducibility:
   random_seed: 42
+  protocol_version: "1.0"

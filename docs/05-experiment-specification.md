@@ -1,31 +1,22 @@
-# Experiment Specification：统一实验描述规范
+# Experiment Specification（实验描述规范）
 
-> **文档用途**：定义实验参数优化系统使用的统一实验描述文件规范，为 Experiment Loader、Parameter Validator、Experiment Scheduler 和 Adapter 提供配置依据。
-> **对应 Issue**：#4 — 定义 Experiment Specification
-> **当前状态**：设计阶段，待评审冻结
-> **版本**：v1.0-draft
+- **Document ID**: EXP-SPEC-001
+- **Schema Version**: 1.0
+- **Status**: Design Frozen
+- **Scope**: Issue #4 — Define Experiment Specification
 
 ## 1. 设计目标
 
-Experiment Specification 用于描述一个可由系统管理和执行的实验参数优化任务。
+Experiment Specification 用于以统一、结构化的方式描述实验参数优化任务，使 Agent 核心能够在不理解具体领域实现细节的情况下，读取实验定义、生成参数候选、调用实验 Adapter，并接收标准化评价结果。
 
-本规范希望解决的问题是：不同领域的实验在具体参数、执行工具和评价方式上存在差异，但它们都需要描述实验目标、参数空间、约束、执行方式、评价指标和资源预算。
+本规范主要解决以下问题：
 
-因此，本系统采用统一的实验描述结构，将领域差异尽可能限制在参数定义和 Adapter 配置中，使 Agent 核心流程不必依赖具体实验领域。
+1. 如何统一描述不同领域的实验优化任务？
+2. 如何明确实验目标、参数空间、约束、评价协议、执行工具和预算？
+3. 如何确保实验配置合法、可验证、可追溯？
+4. 如何为未来跨领域 Adapter 和评价协议扩展预留空间？
 
-本规范遵循以下原则：
-
-1. **结构统一**：不同实验使用相同的顶层字段组织信息。
-2. **领域解耦**：实验参数和执行工具可以根据领域扩展。
-3. **明确约束**：参数类型、范围、类别和约束必须能够被程序检查。
-4. **可评价**：必须明确优化目标和评价指标。
-5. **可控执行**：必须描述执行工具和实验预算。
-6. **可复现**：为随机种子、数据集、实验协议和执行环境预留描述能力。
-7. **渐进实现**：第一阶段优先支持 SVM 超参数优化，不要求一次实现所有可能的实验类型。
-
-## 2. 总体结构
-
-统一实验描述模型：
+统一实验描述抽象为：
 
 [
 E=(G,P,C,T,M,B)
@@ -33,366 +24,585 @@ E=(G,P,C,T,M,B)
 
 其中：
 
-- (G)：实验目标（Goal）
-- (P)：参数空间（Parameters）
-- (C)：参数约束（Constraints）
-- (T)：执行工具（Tool）
-- (M)：评价指标（Metrics）
+- (G)：优化目标（Goal）
+- (P)：参数空间（Parameter Space）
+- (C)：约束（Constraints）
+- (T)：执行工具（Tool / Adapter）
+- (M)：评价指标与协议（Metrics）
 - (B)：实验预算（Budget）
 
-在文件结构中，进一步补充实验元信息、数据集信息和实验协议。
+## 2. 设计原则
 
-建议采用 YAML 作为实验描述文件格式，便于人工阅读、编辑和版本管理。
+### 2.1 统一描述，领域执行隔离
 
-## 3. 顶层字段定义
+Agent 核心只处理统一实验描述和标准化反馈，不直接依赖具体实验领域的实现。
 
-| 字段            | 类型   | 必需 | 说明                 |
-| --------------- | ------ | ---- | -------------------- |
-| schema_version  | string | 是   | Schema 版本          |
-| experiment_id   | string | 是   | 实验唯一标识         |
-| name            | string | 是   | 实验名称             |
-| description     | string | 是   | 实验任务说明         |
-| objective       | object | 是   | 优化目标             |
-| parameters      | array  | 是   | 参数空间             |
-| constraints     | array  | 否   | 参数约束             |
-| dataset         | object | 否   | 数据集或实验材料描述 |
-| evaluation      | object | 是   | 评价指标和评价协议   |
-| execution       | object | 是   | 执行工具及其配置     |
-| budget          | object | 是   | 实验资源预算         |
-| reproducibility | object | 否   | 可复现性配置         |
+具体领域的参数映射、实验执行和评价计算由 Adapter 负责。
 
-其中，`constraints` 可以为空数组；`dataset` 和 `reproducibility` 的具体要求由实验类型决定。
+### 2.2 配置与运行记录分离
 
-## 4. 核心字段设计
+Experiment Specification 描述实验应该如何运行，不保存实际 Trial 结果。
 
-### 4.1 Objective：实验目标
+每次实验运行产生独立的运行记录，并关联对应的配置快照或配置哈希。
 
-用于描述系统希望优化的目标。
+### 2.3 严格校验
 
-| 字段        | 类型   | 必需 | 说明                 |
+核心 Schema 采用严格模式：
+
+- 未定义字段直接报错。
+- 必填字段缺失直接报错。
+- 字段类型不匹配直接报错。
+- 不自动修正错误配置。
+- 不静默忽略未知字段。
+
+`metadata` 和 Adapter 专属的 `execution.config` 是允许扩展的区域，但不得借此覆盖核心字段。
+
+### 2.4 受控执行
+
+配置文件只能指定系统已注册的 Adapter，不允许通过配置指定任意 Python 文件或执行任意代码。
+
+LLM 负责提出候选参数，参数合法性由 Validator 确定性校验。
+
+## 3. Schema 1.0 字段定义
+
+### 3.1 顶层结构
+
+| 字段            | 类型   | 必填 | 说明                    |
+| --------------- | ------ | ---- | ----------------------- |
+| schema_version  | string | 是   | Schema 版本，当前为 1.0 |
+| experiment_id   | string | 是   | 实验唯一标识            |
+| name            | string | 是   | 实验名称                |
+| description     | string | 是   | 实验描述                |
+| metadata        | object | 否   | 描述性元数据            |
+| objective       | object | 是   | 优化目标                |
+| parameters      | array  | 是   | 参数空间                |
+| constraints     | array  | 是   | 第一版必须为空列表      |
+| dataset         | object | 是   | 数据集及数据来源        |
+| evaluation      | object | 是   | 评价指标和协议          |
+| execution       | object | 是   | Adapter 执行配置        |
+| budget          | object | 是   | 实验预算                |
+| reproducibility | object | 是   | 可复现性配置            |
+
+### 3.2 Schema 版本
+
+`schema_version` 必须为字符串，当前版本为 `"1.0"`。
+
+版本管理原则：
+
+- 不兼容的字段结构或语义变更升级主版本。
+- 兼容性扩展，例如增加可选字段，可以升级次版本。
+- 系统不支持指定版本时拒绝加载，不进行猜测式兼容。
+
+### 3.3 实验标识
+
+`experiment_id` 和 `name` 分别承担机器标识和用户展示职责。
+
+`experiment_id`：
+
+- 必填。
+- 使用小写字母、数字、下划线和连字符。
+- 不允许空格和其他特殊字符。
+- 在实际存储时检查是否与已有实验冲突。
+
+`name`：
+
+- 必填。
+- 面向用户展示的可读名称。
+
+### 3.4 描述与元数据
+
+`description` 必填，用于说明实验目的、研究对象和实验内容。
+
+`metadata` 可选，用于记录作者、创建时间、标签等辅助信息。
+
+`metadata` 不参与参数生成、实验执行和结果评价，不允许覆盖核心字段。
+
+## 4. 优化目标（Objective）
+
+结构：
+
+```
+objective:
+  metric: accuracy
+  direction: maximize
+  description: 最大化交叉验证准确率
+```
+
+字段说明：
+
+| 字段        | 类型   | 必填 | 说明                 |
 | ----------- | ------ | ---- | -------------------- |
 | metric      | string | 是   | 主要优化指标名称     |
 | direction   | string | 是   | maximize 或 minimize |
-| description | string | 否   | 目标补充说明         |
-
-示例：
-
-```
-objective:
-  metric: accuracy
-  direction: maximize
-  description: Maximize cross-validation accuracy
-```
+| description | string | 否   | 目标说明             |
 
 约束：
 
-- `metric` 必须能够在 `evaluation` 中找到对应定义。
-- `direction` 只允许 `maximize` 或 `minimize`。
-- 系统不能允许 LLM 自行修改实验目标或优化方向。
+1. 第一版只支持单目标优化。
+2. `direction` 只允许 `maximize`、`minimize`。
+3. `metric` 必须属于系统注册的指标集合。
+4. `objective.metric` 必须与 `evaluation.primary_metric.name` 一致。
+5. 辅助指标不参与候选参数的主要优劣排序。
 
-### 4.2 Parameters：参数空间
+第一版不实现 Pareto 最优解等多目标优化机制。
 
-用于描述实验中允许被优化的参数。
+## 5. 参数空间（Parameters）
 
-每个参数包含：
+### 5.1 支持的参数类型
 
-| 字段        | 类型   | 必需     | 说明             |
-| ----------- | ------ | -------- | ---------------- |
-| name        | string | 是       | 参数名称         |
-| type        | string | 是       | 参数类型         |
-| description | string | 否       | 参数含义         |
-| default     | any    | 否       | 默认值           |
-| min         | number | 条件必需 | 数值型参数下界   |
-| max         | number | 条件必需 | 数值型参数上界   |
-| choices     | array  | 条件必需 | 类别型参数可选值 |
-| scale       | string | 否       | 数值采样尺度     |
-| active_if   | object | 否       | 参数生效条件     |
-
-第一阶段支持以下参数类型：
-
-| 类型        | 含义     | 示例        |
+| 类型        | 含义     | 搜索空间    |
 | ----------- | -------- | ----------- |
-| float       | 浮点数   | 0.01        |
-| integer     | 整数     | 10          |
-| categorical | 离散类别 | linear、rbf |
+| float       | 浮点数   | min、max    |
+| integer     | 整数     | min、max    |
+| categorical | 离散类别 | choices     |
 | boolean     | 布尔值   | true、false |
 
-数值型参数：
+### 5.2 数值参数
 
-- 必须定义 `min` 和 `max`。
-- `min` 不得大于 `max`。
-- `scale` 可为 `linear` 或 `log`。
-- 如果使用 `log`，参数范围必须为正数。
+`float` 和 `integer` 使用 `min`、`max` 定义取值范围。
 
-类别型参数：
+规则：
 
-- 必须定义 `choices`。
-- 候选值不能为空。
-- 参数取值必须属于定义的候选集合。
+1. `min` 和 `max` 必须存在。
+2. 必须满足 `min <= max`。
+3. 取值范围采用闭区间 `[min, max]`。
+4. `integer` 的边界必须为整数。
+5. 允许 `min == max`，表示固定参数。
+6. `scale` 只允许 `linear` 和 `log`。
+7. `scale` 默认为 `linear`。
+8. `log` 只适用于数值参数，且取值范围必须为正数。
+9. 浮点数计算可以进行精度处理，但最终候选值必须满足原始边界。
 
-条件参数：
+固定参数不参与独立搜索，但仍需出现在 Trial 参数集合中。
 
-- 使用 `active_if` 描述参数生效条件。
-- 当条件不满足时，该参数不应被要求提供。
-- 第一阶段可以先完成基础结构设计，暂不要求实现复杂的条件表达式。
+### 5.3 离散参数
 
-### 4.3 Constraints：参数约束
+`categorical` 使用 `choices` 定义合法取值。
 
-用于描述多个参数之间或参数自身的限制。
+规则：
 
-例如：
+- `choices` 必须存在且非空。
+- 允许只有一个选项，用于表达固定参数。
+- 候选值必须属于 `choices`。
 
-- 参数组合不能违反实验规则。
-- 某个参数只在特定类别取值下生效。
-- 某些参数之间需要满足特定关系。
+### 5.4 布尔参数
 
-初始设计：
+`boolean` 只允许 `true` 和 `false` 两种取值。
 
-```
-constraints: []
-```
+第一版不需要额外定义布尔参数的数值范围。
 
-后续可根据实际需求扩展为结构化约束对象。
+### 5.5 默认值
 
-约束应当能够由程序进行确定性检查，不应仅依赖 LLM 判断参数是否合法。
+`default` 为可选字段。
 
-### 4.4 Dataset：数据集或实验材料
+- 不设置默认值不影响参数合法性。
+- 没有默认值的参数由优化器生成候选值。
+- 设置默认值时，必须确保其符合参数类型和搜索空间。
+- 默认值不代表优化器必须始终使用该值。
 
-用于描述实验所依赖的数据来源和版本信息。
+### 5.6 条件参数
 
-建议字段：
+使用 `active_if` 表达参数是否参与当前 Trial 的参数生成。
 
-| 字段        | 类型   | 必需 | 说明       |
-| ----------- | ------ | ---- | ---------- |
-| name        | string | 否   | 数据集名称 |
-| source      | string | 否   | 数据来源   |
-| version     | string | 否   | 数据版本   |
-| description | string | 否   | 数据说明   |
+第一版仅支持：
 
-第一阶段主要用于记录机器学习数据集信息。
-
-对于不依赖传统数据集的实验，允许该字段采用领域扩展形式，不强制要求所有实验具有相同的数据集字段。
-
-### 4.5 Evaluation：评价指标
-
-用于定义实验执行后需要返回和分析的指标。
-
-建议字段：
-
-| 字段              | 类型   | 必需 | 说明         |
-| ----------------- | ------ | ---- | ------------ |
-| primary_metric    | string | 是   | 主要评价指标 |
-| secondary_metrics | array  | 否   | 辅助评价指标 |
-| protocol          | object | 否   | 评价协议     |
-
-其中：
-
-- `primary_metric` 应与 `objective.metric` 一致。
-- `secondary_metrics` 用于记录其他评价维度。
-- `protocol` 用于描述交叉验证、数据划分、重复次数等实验评价方式。
-
-评价协议的具体字段应允许领域扩展，避免将机器学习专用字段强加给其他领域。
-
-### 4.6 Execution：执行工具
-
-用于指定实验由哪个 Adapter 和执行工具完成。
-
-建议字段：
-
-| 字段            | 类型    | 必需 | 说明             |
-| --------------- | ------- | ---- | ---------------- |
-| adapter         | string  | 是   | Adapter 标识     |
-| config          | object  | 否   | Adapter 专属配置 |
-| timeout_seconds | integer | 否   | 单次执行超时时间 |
+- `equals`：等于指定值。
+- `in`：属于指定集合。
 
 示例：
 
 ```
-execution:
-  adapter: sklearn
-  config: {}
-  timeout_seconds: 300
+active_if:
+  parameter: kernel
+  operator: in
+  value:
+    - rbf
+    - poly
 ```
 
-设计原则：
+规则：
 
-- `adapter` 用于确定具体实验执行模块。
-- `config` 用于保存领域相关配置。
-- 通用 Agent 不直接依赖具体实验工具的内部参数。
-- Adapter 负责将统一参数转换为具体工具的输入，并将结果转换为统一反馈。
+1. `parameter` 必须引用已定义的参数。
+2. 引用值必须符合被引用参数的定义。
+3. `equals` 接受单个比较值。
+4. `in` 接受非空列表。
+5. 条件不成立时，该参数不参与当前 Trial。
+6. 条件成立时，该参数按照自身搜索空间生成候选值。
+7. 不允许循环依赖。
+8. 第一版不支持嵌套逻辑表达式或任意表达式。
 
-### 4.7 Budget：实验预算
+### 5.7 参数描述
 
-用于限制实验执行消耗。
+每个参数可以配置 `description`，用于说明参数含义和业务背景。
 
-建议字段：
+## 6. 约束（Constraints）
 
-| 字段                 | 类型    | 必需 | 说明              |
-| -------------------- | ------- | ---- | ----------------- |
-| max_trials           | integer | 是   | 最大 Trial 数量   |
-| max_duration_seconds | integer | 否   | 最大总运行时间    |
-| max_llm_calls        | integer | 否   | 最大 LLM 调用次数 |
+第一版保留顶层字段：
 
-其中，`max_trials` 是第一阶段必须支持的预算约束。
-
-预算由程序控制，不能由 LLM 自行扩大。
-
-需要注意：Trial 数量、LLM 调用次数和实际执行时间是不同的资源维度，不能混为一谈。
-
-### 4.8 Reproducibility：可复现性配置
-
-用于描述影响实验复现的因素。
-
-建议字段：
-
-| 字段             | 类型    | 必需 | 说明         |
-| ---------------- | ------- | ---- | ------------ |
-| random_seed      | integer | 否   | 随机种子     |
-| environment      | object  | 否   | 运行环境信息 |
-| protocol_version | string  | 否   | 实验协议版本 |
-
-第一阶段应支持记录随机种子。
-
-数据集版本、软件依赖、交叉验证配置等信息应尽可能保留，以便后续复现实验结果。
-
-## 5. 第一实验配置示例：SVM 超参数优化
-
-以下配置用于展示 Schema 的使用方式。参数范围、交叉验证协议和预算属于开发阶段的示例值，不代表正式实验协议已经冻结。
-
-```yaml
-schema_version: "1.0"
-
-experiment_id: svm_optimization
-name: SVM Hyperparameter Optimization
-description: Optimize SVM classification performance on the Wisconsin Breast Cancer Dataset.
-
-objective:
-  metric: accuracy
-  direction: maximize
-  description: Maximize cross-validation accuracy.
-
-parameters:
-  - name: C
-    type: float
-    description: Regularization parameter.
-    min: 0.01
-    max: 100
-    scale: log
-
-  - name: gamma
-    type: float
-    description: Kernel coefficient.
-    min: 0.0001
-    max: 10
-    scale: log
-    active_if:
-      kernel:
-        in: [rbf, poly]
-
-  - name: kernel
-    type: categorical
-    description: Kernel type.
-    choices:
-      - linear
-      - rbf
-      - poly
-
+```
 constraints: []
+```
 
+Schema 1.0 规定：
+
+- `constraints` 必填。
+- 第一版只允许空列表。
+- 暂不实现跨参数约束及其执行引擎。
+- 参数自身边界、类型和 `active_if` 仍然生效。
+
+该限制仅针对 Schema 1.0，不代表统一实验框架永久不支持跨参数约束。
+
+未来扩展时，需要明确约束类型、执行方式、校验规则和版本兼容策略。
+
+## 7. 数据集（Dataset）
+
+结构示例：
+
+```
 dataset:
-  name: Wisconsin Breast Cancer Dataset
-  source: scikit-learn
-  description: Breast cancer classification dataset.
+  name: wisconsin_breast_cancer
+  source: sklearn
+  version: null
+  description: Wisconsin Breast Cancer Diagnostic Dataset
+```
 
+字段说明：
+
+| 字段        | 类型        | 必填 | 说明               |
+| ----------- | ----------- | ---- | ------------------ |
+| name        | string      | 是   | 数据集标识         |
+| source      | string      | 是   | 数据来源或加载方式 |
+| version     | string/null | 否   | 数据集版本         |
+| description | string      | 否   | 数据集说明         |
+| path        | string      | 否   | 受控的本地相对路径 |
+
+规则：
+
+1. `dataset` 整体必填。
+2. `name`、`source` 必填。
+3. `version`、`description` 可选。
+4. `path` 用于需要外部文件的实验。
+5. 相对路径以项目根目录为基准解析。
+6. 禁止任意绝对路径和路径穿越。
+7. 第一版不实现自动下载、远程文件系统和复杂资源管理。
+
+当前 SVM 示例使用 sklearn 内置数据加载器，不需要外部文件路径。
+
+## 8. 评价指标与协议（Evaluation）
+
+### 8.1 指标注册机制
+
+第一版只允许使用系统已注册的指标。
+
+内置指标：
+
+- `accuracy`
+- `precision`
+- `recall`
+- `f1`
+
+不允许在 YAML 中直接编写自定义指标函数。
+
+指标注册信息应包含指标名称、计算方式及适用条件。具体计算由 Adapter 实现。
+
+### 8.2 评价指标结构
+
+示例：
+
+```
 evaluation:
-  primary_metric: accuracy
+  primary_metric:
+    name: accuracy
   secondary_metrics:
-    - f1
-    - precision
-    - recall
-  protocol:
-    type: cross_validation
+    - name: f1
+      average: binary
+      pos_label: 1
+    - name: precision
+      average: binary
+      pos_label: 1
+    - name: recall
+      average: binary
+      pos_label: 1
+```
 
+规则：
+
+1. `primary_metric` 必须存在。
+2. `secondary_metrics` 可以为空。
+3. 第一版只允许注册的四种指标。
+4. `accuracy` 不需要额外的平均方式。
+5. `precision`、`recall`、`f1` 支持：
+   - `binary`
+   - `macro`
+   - `micro`
+   - `weighted`
+6. 使用 `binary` 时必须指定 `pos_label`。
+7. 使用其他平均方式时不需要 `pos_label`。
+8. 主要优化指标与 `objective.metric` 必须一致。
+
+### 8.3 评价协议
+
+第一版只注册 `cross_validation`：
+
+```
+protocol:
+  type: cross_validation
+  folds: 5
+  scoring: accuracy
+```
+
+规则：
+
+- `type` 必须为 `cross_validation`。
+- `folds` 必须为大于等于 2 的整数。
+- `scoring` 必须与 `objective.metric` 一致。
+- 随机种子统一从 `reproducibility.random_seed` 获取。
+
+这里的限制针对 Schema 1.0 当前实现，并不意味着统一框架只能处理交叉验证。
+
+未来其他领域可以注册自己的评价协议，例如教育实验中的专家评分。新协议必须定义独立的配置结构、计算方式和结果标准化规则。
+
+## 9. 执行配置（Execution）
+
+结构：
+
+```
 execution:
-  adapter: sklearn
-  config: {}
+  adapter: sklearn_svm
   timeout_seconds: 300
+  config: {}
+```
 
+字段说明：
+
+| 字段            | 类型    | 必填 | 说明                      |
+| --------------- | ------- | ---- | ------------------------- |
+| adapter         | string  | 是   | 已注册 Adapter 标识       |
+| timeout_seconds | integer | 否   | 单个 Trial 的执行超时时间 |
+| config          | object  | 否   | Adapter 专属配置          |
+
+规则：
+
+1. `adapter` 必须明确指定。
+2. Adapter 必须在系统中注册。
+3. `timeout_seconds` 如提供，必须为正整数。
+4. `config` 只保存 Adapter 专属配置。
+5. `config` 不得覆盖统一 Schema 的核心字段。
+6. 不允许配置任意 Python 文件路径或执行任意代码。
+7. LLM 不得绕过系统直接调用任意执行工具。
+
+## 10. 实验预算（Budget）
+
+结构：
+
+```
 budget:
   max_trials: 30
-
-reproducibility:
-  random_seed: 42
+  max_duration_seconds: 3600
+  max_llm_calls: 50
 ```
 
-说明：
+字段说明：
 
-1. `C`、`gamma` 和 `kernel` 对应当前 SVM 实验的主要优化参数。
-2. `gamma` 的条件配置用于表达其在不同 kernel 下的适用情况。
-3. `accuracy` 是主要优化指标，F1、Precision 和 Recall 是辅助指标。
-4. `adapter: sklearn` 表示由 sklearn Adapter 执行实验。
-5. `max_trials: 30` 仅作为开发阶段示例预算。
-6. 正式参数范围、交叉验证策略、随机种子控制和预算应在预实验后确定。
+| 字段                 | 类型    | 必填 | 说明                  |
+| -------------------- | ------- | ---- | --------------------- |
+| max_trials           | integer | 是   | 最多启动的 Trial 数量 |
+| max_duration_seconds | integer | 否   | 实验总时长上限        |
+| max_llm_calls        | integer | 否   | LLM 调用次数上限      |
 
-## 6. Schema 校验规则
+规则：
 
-正式实现 Loader 和 Validator 时，应至少检查以下内容：
+1. `max_trials` 必填。
+2. 所有预算值必须为正整数。
+3. 可选预算未配置时，该维度不设上限。
+4. 任意一项预算达到上限，Scheduler 可以停止实验。
+5. `max_trials` 统计已进入调度流程的 Trial，包括失败 Trial。
+6. 预算数值由实验配置提供，但正式实验预算必须通过预实验确定。
 
-### 6.1 基础结构检查
+示例中的数值仅用于开发验证，不代表正式实验协议。
 
-- 必需字段是否存在。
-- 字段类型是否正确。
-- `experiment_id` 是否有效。
-- `schema_version` 是否受支持。
+## 11. 可复现性（Reproducibility）
 
-### 6.2 参数空间检查
+结构：
 
-- 参数名称是否重复。
-- 参数类型是否受支持。
-- 数值范围是否合法。
-- 类别候选值是否为空。
-- 默认值是否符合参数定义。
-- 条件参数引用的条件是否有效。
+```
+reproducibility:
+  random_seed: 42
+  environment:
+    python_version: "3.11"
+    sklearn_version: "1.5.2"
+  protocol_version: "1.0"
+```
 
-### 6.3 目标和指标检查
+字段说明：
 
-- 主要优化指标是否存在。
-- 优化方向是否合法。
-- `objective.metric` 是否与 `evaluation.primary_metric` 一致。
-- 辅助指标是否存在重复定义。
+| 字段             | 类型         | 必填 | 说明               |
+| ---------------- | ------------ | ---- | ------------------ |
+| random_seed      | integer/null | 否   | 用户指定的随机种子 |
+| environment      | object       | 否   | 运行环境信息       |
+| protocol_version | string       | 否   | 实验协议版本       |
 
-### 6.4 执行和预算检查
+规则：
 
-- Adapter 是否已注册。
-- 预算是否为正数。
-- 超时时间是否合法。
-- 领域配置是否符合对应 Adapter 的要求。
+1. `random_seed` 可以为空。
+2. 用户指定时使用指定值。
+3. 用户未指定时由系统生成随机种子。
+4. 无论哪种情况，实际使用的随机种子都必须写入运行记录。
+5. 尽可能记录 Python 和关键依赖版本。
+6. 不承诺跨操作系统、硬件和依赖版本的完全确定性复现。
 
-注意：Schema 负责定义规则，具体校验逻辑由后续 Parameter Validator 实现。
+配置中的随机种子与运行记录中的实际随机种子应当区分。
 
-## 7. 版本管理与扩展原则
+## 12. 失败处理与运行记录边界
 
-为避免后续开发过程中配置格式发生不可追踪的变化，Schema 应包含版本字段。
+### 12.1 Trial 失败处理
 
-初步约定：
+第一版不支持自动重试，不提供 `max_retries`。
 
-- `schema_version` 表示实验描述规范版本。
-- 非兼容性字段变化需要考虑版本升级。
-- 领域特有配置放在对应的扩展对象中。
-- 新增字段应尽量保持向后兼容。
-- 不允许领域 Adapter 随意修改通用字段含义。
+需要区分：
 
-第二种实验接入时，应优先通过扩展参数、评价协议和 Adapter 配置完成适配，而不是修改 Agent 核心流程。
+- `validation_failed`：候选参数未通过参数校验。
+- `execution_failed`：实验执行过程中发生异常。
+- `timeout`：执行超过超时时间。
+- `evaluation_failed`：实验执行完成，但评价指标计算失败。
 
-## 8. 与系统模块的关系
+规则：
 
-| 系统模块             | 与 Schema 的关系                             |
-| -------------------- | -------------------------------------------- |
-| Experiment Loader    | 读取并解析实验描述文件                       |
-| Parameter Space      | 根据参数定义构建参数空间                     |
-| Parameter Validator  | 根据参数类型、范围和约束检查候选参数         |
-| Optimizer Agent      | 将实验目标、参数空间和历史反馈组织为模型输入 |
-| Experiment Scheduler | 根据执行配置和预算协调实验执行               |
-| Adapter              | 根据 adapter 标识加载对应实验执行工具        |
-| Feedback Analyzer    | 根据评价指标分析实验结果                     |
-| Storage              | 保存实验配置及其版本信息                     |
+1. 每个进入调度流程的 Trial 都必须留下记录。
+2. 失败 Trial 不参与最优参数比较。
+3. 记录失败状态、错误信息和执行耗时。
+4. 是否继续后续 Trial 由 Scheduler 决定。
+5. 配置加载失败不创建实验运行记录。
+
+### 12.2 静态配置与运行时信息
+
+静态配置包括：
+
+- 实验标识、名称和描述。
+- 参数空间与约束。
+- 优化目标和评价协议。
+- 数据集来源。
+- Adapter 配置。
+- 实验预算。
+- 用户指定的随机种子。
+
+运行时信息包括：
+
+- `experiment_run_id`。
+- 实际使用的随机种子。
+- 实际开始时间和结束时间。
+- Trial 参数、状态和评价结果。
+- LLM 调用次数及实际消耗。
+- 执行异常和日志。
+- 最优参数及对应指标。
+
+每次运行同一份配置都生成新的 `experiment_run_id`。
+
+运行时信息单独保存，不回写原始 YAML。每次运行保存配置快照或配置内容哈希，以便追溯具体配置版本。
+
+Trial Record 的完整字段结构由 Issue #9 负责，不在本 Issue 冻结。
+
+## 13. 配置校验机制
+
+第一版采用三级校验。
+
+| 阶段       | 校验内容                                   | 失败处理     |
+| ---------- | ------------------------------------------ | ------------ |
+| 配置加载   | YAML 格式、Schema 版本、字段、类型、必填项 | 拒绝加载     |
+| 参数校验   | 参数范围、类型、条件依赖                   | 拒绝候选参数 |
+| 执行前检查 | Adapter 注册、数据集加载、执行配置         | 拒绝启动实验 |
+
+补充规则：
+
+- 错误信息应包含字段路径或 Trial 标识。
+- 不自动修正错误配置。
+- LLM 不能绕过 Validator。
+- Trial 参数校验失败时保留失败记录，但不执行实验。
+- 配置加载失败不创建实验运行记录。
+
+## 14. 配置文件组织
+
+第一版只支持 YAML。
+
+规则：
+
+1. 一个 YAML 文件描述一个实验定义。
+2. 文件统一放在 `examples/experiments/`。
+3. 文件名与 `experiment_id` 对应。
+4. 开发示例和正式实验配置分开维护。
+5. 不支持多个实验定义放在同一文件。
+6. 不支持配置继承、模板引用和变量插值。
+
+建议结构：
+
+```
+examples/
+└── experiments/
+    └── svm.yaml
+```
+
+## 15. 开发配置与正式实验配置
+
+开发配置用于：
+
+- 功能开发。
+- 模块联调。
+- 参数校验验证。
+- Adapter 接口测试。
+- 系统流程验证。
+
+正式实验配置用于论文实验。
+
+正式配置必须在预实验后确定：
+
+- 参数搜索范围。
+- 实验预算。
+- 随机性控制策略。
+- 评价协议。
+- 统计分析方法。
+
+本规范中的 SVM 示例属于开发验证配置，不是正式实验协议。
+
+## 16. Schema 1.0 的实现边界
+
+### 本 Issue 交付范围
+
+- 定义统一实验配置结构。
+- 定义字段类型、必填规则和合法取值。
+- 定义参数空间及条件参数机制。
+- 定义优化目标、评价指标和预算。
+- 定义 Adapter 配置及安全边界。
+- 提供 SVM YAML 开发示例。
+
+### 不属于本 Issue 的工作
+
+- 实现 Experiment Loader。
+- 实现 Parameter Validator。
+- 实现 SVM Adapter。
+- 实现 Trial Record 完整结构。
+- 实现数据库和持久化。
+- 实现 LLM Agent。
+- 实现数学教育实验 Adapter。
+- 实现正式实验与统计分析。
+
+这些内容交由后续 Issue 逐步实现。
+
+## 17. 验收标准
+
+Issue #4 完成时应满足：
+
+- 文档完整定义 Schema 1.0。
+- 所有核心字段具有类型和必填规则。
+- 参数类型和搜索空间规则明确。
+- 条件参数规则明确。
+- 优化目标与主要评价指标保持一致。
+- 评价指标和协议规则明确。
+- 预算与失败处理规则明确。
+- 静态配置与运行时信息边界明确。
+- 严格校验和安全边界明确。
+- SVM YAML 示例符合文档定义。
+- 示例预算明确标记为开发验证预算。
+
+**设计冻结说明**
+
+Schema 1.0 是当前系统开发的第一版实验描述规范。后续扩展应以实际实验需求为依据，并通过明确的版本管理和兼容性检查完成。
