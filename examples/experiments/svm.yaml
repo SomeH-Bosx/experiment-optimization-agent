@@ -1,0 +1,63 @@
+schema_version: "1.0"
+
+experiment_id: svm_optimization
+name: SVM Hyperparameter Optimization
+description: Optimize SVM classification performance on the Wisconsin Breast Cancer Dataset.
+
+objective:
+  metric: accuracy
+  direction: maximize
+  description: Maximize cross-validation accuracy.
+
+parameters:
+  - name: C
+    type: float
+    description: Regularization parameter.
+    min: 0.01
+    max: 100
+    scale: log
+
+  - name: gamma
+    type: float
+    description: Kernel coefficient.
+    min: 0.0001
+    max: 10
+    scale: log
+    active_if:
+      kernel:
+        in: [rbf, poly]
+
+  - name: kernel
+    type: categorical
+    description: Kernel type.
+    choices:
+      - linear
+      - rbf
+      - poly
+
+constraints: []
+
+dataset:
+  name: Wisconsin Breast Cancer Dataset
+  source: scikit-learn
+  description: Breast cancer classification dataset.
+
+evaluation:
+  primary_metric: accuracy
+  secondary_metrics:
+    - f1
+    - precision
+    - recall
+  protocol:
+    type: cross_validation
+
+execution:
+  adapter: sklearn
+  config: {}
+  timeout_seconds: 300
+
+budget:
+  max_trials: 30
+
+reproducibility:
+  random_seed: 42
