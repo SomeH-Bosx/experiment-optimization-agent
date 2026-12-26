@@ -1,44 +1,52 @@
 # Python
 __pycache__/
 *.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
 .venv/
 venv/
+env/
+
+# Environment variables
+.env
+.env.*
+
+# Keep example environment file
+!.env.example
 
 # IDE
 .idea/
 .vscode/
 
-# Environment and secrets
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# Logs and temporary files
-logs/
-*.log
-tmp/
-temp/
-
-# Experiment outputs
-results/raw/
-results/tmp/
-outputs/
-checkpoints/
-
-# Data and model artifacts
-data/raw/
-models/
-*.pkl
-*.joblib
-*.pt
-*.pth
-*.onnx
-
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
+logs/*
+!logs/.gitkeep
+
+# Results
+results/*
+!results/.gitkeep
+
+# Data
+data/*
+!data/.gitkeep
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Temporary files
+*.tmp
+*.bak
